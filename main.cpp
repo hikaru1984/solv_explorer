@@ -6,6 +6,7 @@
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_video.h>
+#include <cstdlib>
 #include <math.h>
 #include <stdlib.h>
 #include <cstring>
@@ -28,16 +29,48 @@ static char msg[512] = {0};
 #define SCREEN_H     960
 #define SCREEN_W     1280
 
-int* fb;
-SDL_Window* win;
-SDL_GPUDevice* gpu;
-SDL_GPUCommandBuffer* cmdbuf;
-SDL_GPUTexture* texture;
-
 namespace solv_explorer {
-    void draw(Uint64 ticks)
-    {
-        (void) 0;
+
+    SDL_Window* win;
+    SDL_Vertex* vb;
+    SDL_GPUDevice* gpu;
+    SDL_GPUCommandBuffer* cmdbuf;
+    SDL_GPUTexture* texture;
+    SDL_GPUBuffer* gpu_buffer;
+
+    bool draw(Uint64 ticks) {
+        solv_explorer::cmdbuf = SDL_AcquireGPUCommandBuffer(gpu);
+        if(!solv_explorer::cmdbuf) {
+            debugp("%s", SDL_GetError());
+            return false;
+        }
+
+        if (!SDL_ClaimWindowForGPUDevice(gpu, win)) {
+            debugp("%s", SDL_GetError());
+            return false;
+        }
+
+        if(!SDL_WaitAndAcquireGPUSwapchainTexture(cmdbuf, win, &texture, 0, 0)){
+            debugp("%s", SDL_GetError());
+            return false;
+        }
+
+        SDL_GPUColorTargetInfo default_bg = {
+            .texture = texture,
+            .clear_color = {0.106f, 0.118f, 0.122f, 1.0f},
+            .load_op = SDL_GPU_LOADOP_CLEAR,
+            .store_op = SDL_GPU_STOREOP_STORE,
+            .cycle = true
+        };
+
+        SDL_GPURenderPass* render_pass = SDL_BeginGPURenderPass(cmdbuf, &default_bg, 1, 0);
+        SDL_EndGPURenderPass(render_pass);
+
+        if (!SDL_SubmitGPUCommandBuffer(cmdbuf)) {
+            return false;
+        }
+
+        return true;
     }
 }
 
@@ -49,30 +82,26 @@ int main(int argc, char *argv[])
         return -1;
     }
 
-    fb = new int[SCREEN_H * SCREEN_W];
-    win = SDL_CreateWindow(APPNAME, SCREEN_W, SCREEN_H, (SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_BORDERLESS | SDL_WINDOW_OPENGL | SDL_WINDOW_VULKAN));
-    if(!win) {
+    solv_explorer::win = SDL_CreateWindow(APPNAME, SCREEN_W, SCREEN_H, (SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_BORDERLESS | SDL_WINDOW_VULKAN));
+    if(!solv_explorer::win) {
+        debugp("%s", SDL_GetError());
+        return -1;
+    }
+    SDL_SetWindowPosition(solv_explorer::win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+
+    solv_explorer::vb = new SDL_Vertex[SCREEN_W * SCREEN_H];
+
+    solv_explorer::gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, false, 0);
+    if(!solv_explorer::gpu) {
         debugp("%s", SDL_GetError());
         return -1;
     }
 
-    gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, false, 0);
-    if(!gpu) {
-        debugp("%s", SDL_GetError());
-        return -1;
-    }
-
-    cmdbuf = SDL_AcquireGPUCommandBuffer(gpu);
-    if(!cmdbuf) {
-        debugp("%s", SDL_GetError());
-        return -1;
-    }
-
-    if(!SDL_WaitAndAcquireGPUSwapchainTexture(cmdbuf, win, &texture, 0, 0))
-    {
-        debugp("%s", SDL_GetError());
-        return -1;
-    }
+    solv_explorer::gpu_buffer = SDL_CreateGPUBuffer(solv_explorer::gpu, new SDL_GPUBufferCreateInfo{
+                .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
+                .size = SCREEN_W * SCREEN_H * 6,
+                .props = 0
+            });
 
     SDL_Event e;
     bool run = true;
@@ -95,12 +124,12 @@ int main(int argc, char *argv[])
                 }
             }
         }
-        solv_explorer::draw(SDL_GetTicks());
+        run &= solv_explorer::draw(SDL_GetTicks());
     }
 
-    SDL_ReleaseWindowFromGPUDevice(gpu, win);
-    SDL_DestroyGPUDevice(gpu);
-    SDL_DestroyWindow(win);
+    SDL_ReleaseWindowFromGPUDevice(solv_explorer::gpu, solv_explorer::win);
+    SDL_DestroyGPUDevice(solv_explorer::gpu);
+    SDL_DestroyWindow(solv_explorer::win);
 
     SDL_Quit();
 
