@@ -2,6 +2,8 @@
 #include <SDL2/SDL_video.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_render.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_keycode.h>
 #include <math.h>
 #include <stdlib.h>
 #include <cstring>
@@ -29,9 +31,11 @@ SDL_Window* win;
 SDL_Renderer* renderer;
 SDL_GPUDevice* gpu;
 
-void draw(Uint64 ticks)
-{
-    (void) 0;
+namespace solv_explorer {
+    void draw(Uint64 ticks)
+    {
+        (void) 0;
+    }
 }
 
 int main(int argc, char *argv[])
@@ -58,9 +62,23 @@ int main(int argc, char *argv[])
     while(run) {
         while(SDL_PollEvent(&e)) {
             switch(e.type) {
+                case SDL_EVENT_QUIT: {
+                    run = false;
+                    break;
+                }
+                case SDL_EVENT_KEY_DOWN: {
+                    switch(e.key.scancode) {
+                        case SDL_SCANCODE_Q:
+                            run = false;
+                            break;
+                        default:
+                            break;
+                    }
+                    break;
+                }
             }
         }
-        draw(SDL_GetTicks());
+        solv_explorer::draw(SDL_GetTicks());
     }
 
     SDL_Quit();
