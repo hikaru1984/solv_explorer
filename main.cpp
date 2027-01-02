@@ -35,21 +35,80 @@ static char msg[512] = {0};
 
 namespace solv_explorer {
 
+    /* configure()
+     *
+     * get pointers to gpu device and its buffers
+     *
+     * args:
+     *  win - pointer to SDL representation of window [in]
+     *  gpu - pointer to SDL representation of GPU device [out]
+     *  gpu_buffer - buffer containing vertices, indices, indirect draw commands, and general compute data [out]
+     *  gpu_transfer_buffer - intermediary buffer for data transfer between CPU and GPU [out]
+     *
+     * returns: true if successful, flase if err
+     *
+     **/
+    static bool configure(SDL_Window* win,
+                          SDL_GPUDevice* gpu,
+                          SDL_GPUBuffer* gpu_buffer,
+                          SDL_GPUTransferBuffer* gpu_transfer_buffer) {
+        /* get pointer to the SDL representaiton of the gpu */
+        gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, false, 0);
+        if(!gpu) {
+            debugp("%s", SDL_GetError());
+            return false;
+        }
+
+        /* create memory buffer of the local gpu structure */
+        SDL_GPUBufferCreateInfo gpu_buffer_info =
+            SDL_GPUBufferCreateInfo{
+                .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
+                .size = VERTEX_BUFFER_SIZE,
+                .props = 0
+            };
+        gpu_buffer = SDL_CreateGPUBuffer(gpu, &gpu_buffer_info);
+        if(!gpu_buffer) {
+            debugp("%s", SDL_GetError());
+            return false;
+        }
+
+        /* create buffer used for memory transfer between cpu and gpu */
+        SDL_GPUTransferBufferCreateInfo gpu_transfer_buffer_create_info =
+            SDL_GPUTransferBufferCreateInfo{
+                .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                .size = VERTEX_BUFFER_SIZE,
+                .props = 0
+            };
+        gpu_transfer_buffer = SDL_CreateGPUTransferBuffer(gpu, &gpu_transfer_buffer_create_info);
+        if(!gpu_transfer_buffer) {
+            debugp("%s", SDL_GetError());
+            return false;
+        }
+
+        /* reserve the window for the gpu */
+        if (!SDL_ClaimWindowForGPUDevice(gpu, win)) {
+            debugp("%s", SDL_GetError());
+            return false;
+        }
+        return true;
+    }
+
     /* draw()
      *
      * iteratively draw the content of vertex buffer in the main game window using GPU
      *
      * args:
-     *  gpu - pointer to SDL representation of GPU device
-     *  cmdbuf - buffer containing GPU commands
-     *  gpu_buffer - buffer containing vertices, indices, indirect draw commands, and general compute data
-     *  gpu_transfer_buffer - intermediary buffer for data transfer between CPU and GPU
-     *  win - pointer to SDL representation of window
-     *  texture - pointer to SDL representation of texture
-     *  vb - buffer with vertices to be drawn in the main game window
-     *  ticks - number of milliseconds that have elapsed since the SDL library initialization
+     *  gpu - pointer to SDL representation of GPU device [in]
+     *  cmdbuf - buffer containing GPU commands [in]
+     *  gpu_buffer - buffer containing vertices, indices, indirect draw commands, and general compute data [in]
+     *  gpu_transfer_buffer - intermediary buffer for data transfer between CPU and GPU [in]
+     *  win - pointer to SDL representation of window [in]
+     *  texture - pointer to SDL representation of texture [in]
+     *  vb - buffer with vertices to be drawn in the main game window [in]
+     *  ticks - number of milliseconds that have elapsed since the SDL library initialization [in]
      *
      * returns: true if successful, flase if err
+     *
      **/
     bool draw(SDL_GPUDevice* gpu,
               SDL_GPUCommandBuffer* cmdbuf,
@@ -59,12 +118,6 @@ namespace solv_explorer {
               SDL_GPUTexture* texture,
               SDL_Vertex* vb,
               Uint64 ticks) {
-
-        /* reserve the window for the gpu */
-        if (!SDL_ClaimWindowForGPUDevice(gpu, win)) {
-            debugp("%s", SDL_GetError());
-            return false;
-        }
 
         /* map the transfer buffer into application address space */
         void* mapped_buffer = SDL_MapGPUTransferBuffer(gpu, gpu_transfer_buffer, true);
@@ -107,6 +160,7 @@ namespace solv_explorer {
             return false;
         }
 
+        /* draw the default bg texture */
         SDL_GPUColorTargetInfo default_bg = {
             .texture = texture,
             .clear_color = {0.106f, 0.118f, 0.122f, 1.0f},
@@ -122,6 +176,7 @@ namespace solv_explorer {
         }
         SDL_EndGPURenderPass(render_pass);
 
+        /* send commands to the gpu */
         if (!SDL_SubmitGPUCommandBuffer(cmdbuf)) {
             debugp("%s", SDL_GetError());
             return false;
@@ -140,7 +195,7 @@ int main(int argc, char *argv[])
     SDL_GPUTransferBuffer* gpu_transfer_buffer;
     SDL_Window* win;
     SDL_GPUTexture* texture;
-    SDL_Vertex* vb;
+    SDL_Vertex vb[SCREEN_W * SCREEN_H] = {0};
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         debugp("%s", SDL_GetError());
@@ -154,48 +209,10 @@ int main(int argc, char *argv[])
     }
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 
-    vb = new SDL_Vertex[SCREEN_W * SCREEN_H];
-
-    gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, false, 0);
-    if(!gpu) {
-        debugp("%s", SDL_GetError());
-        SDL_DestroyWindow(win);
-        SDL_free(vb);
-        SDL_Quit();
-        return -1;
-    }
-
-    gpu_buffer = SDL_CreateGPUBuffer(gpu, new SDL_GPUBufferCreateInfo{
-                .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
-                .size = VERTEX_BUFFER_SIZE,
-                .props = 0
-            });
-    if(!gpu_buffer) {
-        debugp("%s", SDL_GetError());
-        SDL_DestroyWindow(win);
-        SDL_DestroyGPUDevice(gpu);
-        SDL_free(vb);
-        SDL_Quit();
-        return -1;
-    }
-
-    gpu_transfer_buffer = SDL_CreateGPUTransferBuffer(gpu, new SDL_GPUTransferBufferCreateInfo{
-                .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-                .size = VERTEX_BUFFER_SIZE,
-                .props = 0
-            });
-    if(!gpu_transfer_buffer) {
-        debugp("%s", SDL_GetError());
-        SDL_DestroyWindow(win);
-        SDL_ReleaseGPUBuffer(gpu,gpu_buffer);
-        SDL_DestroyGPUDevice(gpu);
-        SDL_free(vb);
-        SDL_Quit();
-        return -1;
-    }
-
     SDL_Event e;
     bool run = true;
+    run &= solv_explorer::configure(win, gpu, gpu_buffer, gpu_transfer_buffer);
+
     while(run) {
         while(SDL_PollEvent(&e)) {
             switch(e.type) {
@@ -223,7 +240,6 @@ int main(int argc, char *argv[])
     SDL_ReleaseGPUBuffer(gpu, gpu_buffer);
     SDL_DestroyGPUDevice(gpu);
     SDL_DestroyWindow(win);
-    delete[] vb;
 
     SDL_Quit();
 
