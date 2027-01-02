@@ -1,10 +1,13 @@
 #include <SDL3/SDL.h>
 #include <SDL2/SDL_video.h>
 #include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_init.h>
+#include <SDL3/SDL_oldnames.h>
 #include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_video.h>
 #include <cstdlib>
 #include <math.h>
@@ -39,13 +42,13 @@ namespace solv_explorer {
               SDL_GPUTexture* texture,
               SDL_Vertex* vb,
               Uint64 ticks) {
-/*        void* mapped_buffer = SDL_MapGPUTransferBuffer(gpu, gpu_transfer_buffer, true);
+        void* mapped_buffer = SDL_MapGPUTransferBuffer(gpu, gpu_transfer_buffer, true);
         if(!mapped_buffer) {
             debugp("%s", SDL_GetError());
             return false;
         }
         std::memcpy(mapped_buffer, vb, VERTEX_BUFFER_SIZE);
-        SDL_UnmapGPUTransferBuffer(gpu, gpu_transfer_buffer); */
+        SDL_UnmapGPUTransferBuffer(gpu, gpu_transfer_buffer);
 
         cmdbuf = SDL_AcquireGPUCommandBuffer(gpu);
         if(!cmdbuf) {
@@ -109,6 +112,9 @@ int main(int argc, char *argv[])
     gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, false, 0);
     if(!gpu) {
         debugp("%s", SDL_GetError());
+        SDL_DestroyWindow(win);
+        SDL_free(vb);
+        SDL_Quit();
         return -1;
     }
 
@@ -117,12 +123,29 @@ int main(int argc, char *argv[])
                 .size = VERTEX_BUFFER_SIZE,
                 .props = 0
             });
+    if(!gpu_buffer) {
+        debugp("%s", SDL_GetError());
+        SDL_DestroyWindow(win);
+        SDL_DestroyGPUDevice(gpu);
+        SDL_free(vb);
+        SDL_Quit();
+        return -1;
+    }
 
     gpu_transfer_buffer = SDL_CreateGPUTransferBuffer(gpu, new SDL_GPUTransferBufferCreateInfo{
                 .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
                 .size = VERTEX_BUFFER_SIZE,
                 .props = 0
             });
+    if(!gpu_transfer_buffer) {
+        debugp("%s", SDL_GetError());
+        SDL_DestroyWindow(win);
+        SDL_DestroyGPUDevice(gpu);
+        SDL_free(gpu_buffer);
+        SDL_free(vb);
+        SDL_Quit();
+        return -1;
+    }
 
     SDL_Event e;
     bool run = true;
