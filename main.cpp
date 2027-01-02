@@ -31,7 +31,8 @@ static char msg[512] = {0};
 #define APPNAME             "solv_explorer"
 #define SCREEN_H            960
 #define SCREEN_W            1280
-#define VERTEX_BUFFER_SIZE  (32 * SCREEN_W * SCREEN_H * 6)
+#define SIZEOF_SDL_VERTEX   32
+#define VERTEX_BUFFER_SIZE  (SIZEOF_SDL_VERTEX * SCREEN_W * SCREEN_H)
 
 namespace solv_explorer {
 
@@ -49,9 +50,10 @@ namespace solv_explorer {
      *
      **/
     static bool configure(SDL_Window* win,
-                          SDL_GPUDevice* gpu,
-                          SDL_GPUBuffer* gpu_buffer,
-                          SDL_GPUTransferBuffer* gpu_transfer_buffer) {
+                          SDL_GPUDevice*& gpu,
+                          SDL_GPUBuffer*& gpu_buffer,
+                          SDL_GPUTransferBuffer*& gpu_transfer_buffer) {
+
         /* get pointer to the SDL representaiton of the gpu */
         gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, false, 0);
         if(!gpu) {
@@ -60,8 +62,7 @@ namespace solv_explorer {
         }
 
         /* create memory buffer of the local gpu structure */
-        SDL_GPUBufferCreateInfo gpu_buffer_info =
-            SDL_GPUBufferCreateInfo{
+        SDL_GPUBufferCreateInfo gpu_buffer_info{
                 .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
                 .size = VERTEX_BUFFER_SIZE,
                 .props = 0
@@ -73,8 +74,7 @@ namespace solv_explorer {
         }
 
         /* create buffer used for memory transfer between cpu and gpu */
-        SDL_GPUTransferBufferCreateInfo gpu_transfer_buffer_create_info =
-            SDL_GPUTransferBufferCreateInfo{
+        SDL_GPUTransferBufferCreateInfo gpu_transfer_buffer_create_info{
                 .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
                 .size = VERTEX_BUFFER_SIZE,
                 .props = 0
@@ -141,17 +141,16 @@ namespace solv_explorer {
             debugp("%s", SDL_GetError());
             return false;
         }
-
-        SDL_UploadToGPUBuffer(copy_pass,
-                              new SDL_GPUTransferBufferLocation{
-                                .transfer_buffer = gpu_transfer_buffer,
-                                .offset = 0
-                              },
-                              new SDL_GPUBufferRegion{
-                                .buffer = gpu_buffer,
-                                .offset = 0,
-                                .size = VERTEX_BUFFER_SIZE
-                              }, true);
+        SDL_GPUTransferBufferLocation src{
+                .transfer_buffer = gpu_transfer_buffer,
+                .offset = 0
+            };
+        SDL_GPUBufferRegion dst{
+                .buffer = gpu_buffer,
+                .offset = 0,
+                .size = VERTEX_BUFFER_SIZE
+            };
+        SDL_UploadToGPUBuffer(copy_pass, &src, &dst, true);
         SDL_EndGPUCopyPass(copy_pass);
 
         /* block the thread until swapchain texture is available for acquisition and then acquire it */
@@ -195,7 +194,7 @@ int main(int argc, char *argv[])
     SDL_GPUTransferBuffer* gpu_transfer_buffer;
     SDL_Window* win;
     SDL_GPUTexture* texture;
-    SDL_Vertex vb[SCREEN_W * SCREEN_H] = {0};
+    static SDL_Vertex vb[SCREEN_W * SCREEN_H];
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         debugp("%s", SDL_GetError());
