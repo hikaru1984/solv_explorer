@@ -31,7 +31,7 @@ static char msg[512] = {0};
 #define APPNAME             "solv_explorer"
 #define SCREEN_H            960
 #define SCREEN_W            1280
-#define VERTEX_BUFFER_SIZE  (SCREEN_W * SCREEN_H * 6)
+#define VERTEX_BUFFER_SIZE  (32 * SCREEN_W * SCREEN_H * 6)
 
 namespace solv_explorer {
 
@@ -223,7 +223,7 @@ int main(int argc, char *argv[])
     SDL_ReleaseGPUBuffer(gpu, gpu_buffer);
     SDL_DestroyGPUDevice(gpu);
     SDL_DestroyWindow(win);
-    delete vb;
+    delete[] vb;
 
     SDL_Quit();
 
