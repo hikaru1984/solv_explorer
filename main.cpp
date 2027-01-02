@@ -32,7 +32,8 @@ static char msg[512] = {0};
 #define SCREEN_H            960
 #define SCREEN_W            1280
 #define SIZEOF_SDL_VERTEX   32
-#define VERTEX_BUFFER_SIZE  (SIZEOF_SDL_VERTEX * SCREEN_W * SCREEN_H)
+#define VERTEX_COUNT        6
+#define VERTEX_BUFFER_SIZE  (SIZEOF_SDL_VERTEX * VERTEX_COUNT)
 
 namespace solv_explorer {
 
@@ -184,6 +185,26 @@ namespace solv_explorer {
         return true;
     }
 
+    static bool kb(SDL_Event& e) {
+        switch(e.type) {
+            case SDL_EVENT_QUIT: {
+                return false;
+            }
+            case SDL_EVENT_KEY_DOWN: {
+                switch(e.key.scancode) {
+                    case SDL_SCANCODE_Q:
+                        return false;
+                    default:
+                        break;
+                }
+                break;
+            }
+            default:
+                 break;
+        }
+        return true;
+    }
+
 }
 
 int main(int argc, char *argv[])
@@ -194,7 +215,7 @@ int main(int argc, char *argv[])
     SDL_GPUTransferBuffer* gpu_transfer_buffer;
     SDL_Window* win;
     SDL_GPUTexture* texture;
-    static SDL_Vertex vb[SCREEN_W * SCREEN_H];
+    static SDL_Vertex vb[VERTEX_COUNT];
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         debugp("%s", SDL_GetError());
@@ -214,22 +235,7 @@ int main(int argc, char *argv[])
 
     while(run) {
         while(SDL_PollEvent(&e)) {
-            switch(e.type) {
-                case SDL_EVENT_QUIT: {
-                    run = false;
-                    break;
-                }
-                case SDL_EVENT_KEY_DOWN: {
-                    switch(e.key.scancode) {
-                        case SDL_SCANCODE_Q:
-                            run = false;
-                            break;
-                        default:
-                            break;
-                    }
-                    break;
-                }
-            }
+            run &= solv_explorer::kb(e);
         }
         run &= solv_explorer::draw(gpu, cmdbuf, gpu_buffer, gpu_transfer_buffer, win, texture, vb, SDL_GetTicks());
     }
