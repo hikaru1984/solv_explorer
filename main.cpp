@@ -10,6 +10,7 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_video.h>
 #include <cstdlib>
+#include <iterator>
 #include <math.h>
 #include <stdlib.h>
 #include <cstring>
@@ -34,6 +35,23 @@ static char msg[512] = {0};
 #define VERTEX_BUFFER_SIZE  (SCREEN_W * SCREEN_H * 6)
 
 namespace solv_explorer {
+
+    /* draw()
+     *
+     * iteratively draw the content of vertex buffer in the main game window using GPU
+     *
+     * args:
+     *  gpu - pointer to SDL representation of GPU device
+     *  cmdbuf - buffer containing GPU commands
+     *  gpu_buffer - buffer containing vertices, indices, indirect draw commands, and general compute data
+     *  gpu_transfer_buffer - intermediary buffer for data transfer between CPU and GPU
+     *  win - pointer to SDL representation of window
+     *  texture - pointer to SDL representation of texture
+     *  vb - buffer with vertices to be drawn in the main game window
+     *  ticks - number of milliseconds that have elapsed since the SDL library initialization
+     *
+     * returns: true if successful, flase if err
+     **/
     bool draw(SDL_GPUDevice* gpu,
               SDL_GPUCommandBuffer* cmdbuf,
               SDL_GPUBuffer* gpu_buffer,
@@ -42,6 +60,14 @@ namespace solv_explorer {
               SDL_GPUTexture* texture,
               SDL_Vertex* vb,
               Uint64 ticks) {
+
+        /* reserve the window for the gpu */
+        if (!SDL_ClaimWindowForGPUDevice(gpu, win)) {
+            debugp("%s", SDL_GetError());
+            return false;
+        }
+
+        /* map the transfer buffer into application address space */
         void* mapped_buffer = SDL_MapGPUTransferBuffer(gpu, gpu_transfer_buffer, true);
         if(!mapped_buffer) {
             debugp("%s", SDL_GetError());
@@ -50,17 +76,33 @@ namespace solv_explorer {
         std::memcpy(mapped_buffer, vb, VERTEX_BUFFER_SIZE);
         SDL_UnmapGPUTransferBuffer(gpu, gpu_transfer_buffer);
 
+        /* get the command buffer for the gpu */
         cmdbuf = SDL_AcquireGPUCommandBuffer(gpu);
         if(!cmdbuf) {
             debugp("%s", SDL_GetError());
             return false;
         }
 
-        if (!SDL_ClaimWindowForGPUDevice(gpu, win)) {
+        /* copy the buffer content to gpu memory */
+        SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmdbuf);
+        if(!copy_pass) {
             debugp("%s", SDL_GetError());
             return false;
         }
 
+        SDL_UploadToGPUBuffer(copy_pass,
+                              new SDL_GPUTransferBufferLocation{
+                                .transfer_buffer = gpu_transfer_buffer,
+                                .offset = 0
+                              },
+                              new SDL_GPUBufferRegion{
+                                .buffer = gpu_buffer,
+                                .offset = 0,
+                                .size = VERTEX_BUFFER_SIZE
+                              }, true);
+        SDL_EndGPUCopyPass(copy_pass);
+
+        /* block the thread until swapchain texture is available for acquisition and then acquire it */
         if(!SDL_WaitAndAcquireGPUSwapchainTexture(cmdbuf, win, &texture, 0, 0)){
             debugp("%s", SDL_GetError());
             return false;
@@ -75,14 +117,20 @@ namespace solv_explorer {
         };
 
         SDL_GPURenderPass* render_pass = SDL_BeginGPURenderPass(cmdbuf, &default_bg, 1, 0);
+        if(!render_pass) {
+            debugp("%s", SDL_GetError());
+            return false;
+        }
         SDL_EndGPURenderPass(render_pass);
 
         if (!SDL_SubmitGPUCommandBuffer(cmdbuf)) {
+            debugp("%s", SDL_GetError());
             return false;
         }
 
         return true;
     }
+
 }
 
 int main(int argc, char *argv[])
@@ -171,6 +219,7 @@ int main(int argc, char *argv[])
         run &= solv_explorer::draw(gpu, cmdbuf, gpu_buffer, gpu_transfer_buffer, win, texture, vb, SDL_GetTicks());
     }
 
+    SDL_ReleaseGPUTransferBuffer(gpu, gpu_transfer_buffer);
     SDL_ReleaseWindowFromGPUDevice(gpu, win);
     SDL_DestroyGPUDevice(gpu);
     SDL_DestroyWindow(win);
