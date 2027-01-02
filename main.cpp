@@ -25,22 +25,30 @@ static char msg[512] = {0};
 #define debugp(...) { (void) 0; }
 #endif
 
-#define APPNAME      "solv_explorer"
-#define SCREEN_H     960
-#define SCREEN_W     1280
+#define APPNAME             "solv_explorer"
+#define SCREEN_H            960
+#define SCREEN_W            1280
+#define VERTEX_BUFFER_SIZE  (SCREEN_W * SCREEN_H * 6)
 
 namespace solv_explorer {
+    bool draw(SDL_GPUDevice* gpu,
+              SDL_GPUCommandBuffer* cmdbuf,
+              SDL_GPUBuffer* gpu_buffer,
+              SDL_GPUTransferBuffer* gpu_transfer_buffer,
+              SDL_Window* win,
+              SDL_GPUTexture* texture,
+              SDL_Vertex* vb,
+              Uint64 ticks) {
+/*        void* mapped_buffer = SDL_MapGPUTransferBuffer(gpu, gpu_transfer_buffer, true);
+        if(!mapped_buffer) {
+            debugp("%s", SDL_GetError());
+            return false;
+        }
+        std::memcpy(mapped_buffer, vb, VERTEX_BUFFER_SIZE);
+        SDL_UnmapGPUTransferBuffer(gpu, gpu_transfer_buffer); */
 
-    SDL_Window* win;
-    SDL_Vertex* vb;
-    SDL_GPUDevice* gpu;
-    SDL_GPUCommandBuffer* cmdbuf;
-    SDL_GPUTexture* texture;
-    SDL_GPUBuffer* gpu_buffer;
-
-    bool draw(Uint64 ticks) {
-        solv_explorer::cmdbuf = SDL_AcquireGPUCommandBuffer(gpu);
-        if(!solv_explorer::cmdbuf) {
+        cmdbuf = SDL_AcquireGPUCommandBuffer(gpu);
+        if(!cmdbuf) {
             debugp("%s", SDL_GetError());
             return false;
         }
@@ -76,30 +84,43 @@ namespace solv_explorer {
 
 int main(int argc, char *argv[])
 {
+    SDL_GPUDevice* gpu;
+    SDL_GPUCommandBuffer* cmdbuf;
+    SDL_GPUBuffer* gpu_buffer;
+    SDL_GPUTransferBuffer* gpu_transfer_buffer;
+    SDL_Window* win;
+    SDL_GPUTexture* texture;
+    SDL_Vertex* vb;
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         debugp("%s", SDL_GetError());
         return -1;
     }
 
-    solv_explorer::win = SDL_CreateWindow(APPNAME, SCREEN_W, SCREEN_H, (SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_BORDERLESS | SDL_WINDOW_VULKAN));
-    if(!solv_explorer::win) {
+    win = SDL_CreateWindow(APPNAME, SCREEN_W, SCREEN_H, (SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_BORDERLESS | SDL_WINDOW_VULKAN));
+    if(!win) {
         debugp("%s", SDL_GetError());
         return -1;
     }
-    SDL_SetWindowPosition(solv_explorer::win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 
-    solv_explorer::vb = new SDL_Vertex[SCREEN_W * SCREEN_H];
+    vb = new SDL_Vertex[SCREEN_W * SCREEN_H];
 
-    solv_explorer::gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, false, 0);
-    if(!solv_explorer::gpu) {
+    gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, false, 0);
+    if(!gpu) {
         debugp("%s", SDL_GetError());
         return -1;
     }
 
-    solv_explorer::gpu_buffer = SDL_CreateGPUBuffer(solv_explorer::gpu, new SDL_GPUBufferCreateInfo{
+    gpu_buffer = SDL_CreateGPUBuffer(gpu, new SDL_GPUBufferCreateInfo{
                 .usage = SDL_GPU_BUFFERUSAGE_VERTEX,
-                .size = SCREEN_W * SCREEN_H * 6,
+                .size = VERTEX_BUFFER_SIZE,
+                .props = 0
+            });
+
+    gpu_transfer_buffer = SDL_CreateGPUTransferBuffer(gpu, new SDL_GPUTransferBufferCreateInfo{
+                .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                .size = VERTEX_BUFFER_SIZE,
                 .props = 0
             });
 
@@ -124,12 +145,16 @@ int main(int argc, char *argv[])
                 }
             }
         }
-        run &= solv_explorer::draw(SDL_GetTicks());
+        run &= solv_explorer::draw(gpu, cmdbuf, gpu_buffer, gpu_transfer_buffer, win, texture, vb, SDL_GetTicks());
     }
 
-    SDL_ReleaseWindowFromGPUDevice(solv_explorer::gpu, solv_explorer::win);
-    SDL_DestroyGPUDevice(solv_explorer::gpu);
-    SDL_DestroyWindow(solv_explorer::win);
+    SDL_ReleaseWindowFromGPUDevice(gpu, win);
+    SDL_DestroyGPUDevice(gpu);
+    SDL_DestroyWindow(win);
+    SDL_free(texture);
+    SDL_free(vb);
+    SDL_free(cmdbuf);
+    SDL_free(gpu_buffer);
 
     SDL_Quit();
 
