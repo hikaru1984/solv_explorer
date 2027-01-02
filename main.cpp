@@ -188,8 +188,8 @@ int main(int argc, char *argv[])
     if(!gpu_transfer_buffer) {
         debugp("%s", SDL_GetError());
         SDL_DestroyWindow(win);
+        SDL_ReleaseGPUBuffer(gpu,gpu_buffer);
         SDL_DestroyGPUDevice(gpu);
-        SDL_free(gpu_buffer);
         SDL_free(vb);
         SDL_Quit();
         return -1;
@@ -221,12 +221,10 @@ int main(int argc, char *argv[])
 
     SDL_ReleaseGPUTransferBuffer(gpu, gpu_transfer_buffer);
     SDL_ReleaseWindowFromGPUDevice(gpu, win);
+    SDL_ReleaseGPUBuffer(gpu, gpu_buffer);
     SDL_DestroyGPUDevice(gpu);
     SDL_DestroyWindow(win);
-    SDL_free(texture);
-    SDL_free(vb);
-    SDL_free(cmdbuf);
-    SDL_free(gpu_buffer);
+    delete vb;
 
     SDL_Quit();
 
